@@ -1,4 +1,4 @@
-pragma solidity 0.4.24;
+pragma solidity ^0.8.17;
 
 import "../utils/OwnableContract.sol";
 import "../utils/IndexedMapping.sol";
@@ -12,9 +12,9 @@ contract Members is MembersInterface, OwnableContract {
     using IndexedMapping for IndexedMapping.Data;
     IndexedMapping.Data internal merchants;
 
-    constructor(address _owner) public {
+    constructor(address _owner) {
         require(_owner != address(0), "invalid _owner address");
-        owner = _owner;
+        _transferOwnership(_owner);
     }
 
     event CustodianSet(address indexed custodian);
@@ -59,7 +59,7 @@ contract Members is MembersInterface, OwnableContract {
         return merchants.getValue(index);
     }
 
-    function getMerchants() external view returns (address[]) {
+    function getMerchants() external view returns (address[] memory) {
         return merchants.getValueList();
     }
 }

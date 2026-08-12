@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
 const solc = require('solc');
-const btcBalance = require('crypto-balances');
+const rxdBalance = require('crypto-balances');
 
 process.on('unhandledRejection', console.error.bind(console))
 
@@ -25,7 +25,7 @@ const compilationInput = {
     "Factory.sol" : fs.readFileSync(factoryContractPath + 'Factory.sol', 'ascii'),
     "Members.sol" : fs.readFileSync(factoryContractPath + 'Members.sol', 'ascii'),
     "MembersInterface.sol" : fs.readFileSync(factoryContractPath + 'MembersInterface.sol', 'ascii'),
-    "WBTC.sol" : fs.readFileSync(tokenContractPath + 'WBTC.sol', 'ascii')
+    "WRXD.sol" : fs.readFileSync(tokenContractPath + 'WRXD.sol', 'ascii')
 };
 
 function findImports (_path) {
@@ -39,7 +39,7 @@ const mainnetUrls = ['https://mainnet.infura.io',
                      'https://api.mycryptoapi.com/eth'];
 
 
-const wbtcAddress = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599";
+const WRXDAddress = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599";
 
 checkAll();
 
@@ -50,11 +50,11 @@ async function checkAll() {
 
 
 async function check(mainnetUrl) {
-    console.log("wbtc address", wbtcAddress);
+    console.log("WRXD address", WRXDAddress);
     console.log("web3 url", mainnetUrl);
 
-    let wbtcTotalSupply = 0;
-    let btcTotalInventory = 0;
+    let WRXDTotalSupply = 0;
+    let rxdTotalInventory = 0;
 
     web3 = new Web3(new Web3.providers.HttpProvider(mainnetUrl));
     /////////////////////////////////////////////////////////////
@@ -64,13 +64,13 @@ async function check(mainnetUrl) {
     else console.log(solcOutput.errors);
     console.log("finished compilation");
 
-    const wbtcContract = await getContractAndCompareCode("WBTC",wbtcAddress,solcOutput);
-    const totalSupply = await wbtcContract.methods.totalSupply().call();
+    const WRXDContract = await getContractAndCompareCode("WRXD",WRXDAddress,solcOutput);
+    const totalSupply = await WRXDContract.methods.totalSupply().call();
     console.log("totalSupply", totalSupply.toString());
 
-    wbtcTotalSupply = parseFloat(totalSupply) / (10**8);
+    WRXDTotalSupply = parseFloat(totalSupply) / (10**8);
 
-    const controllerAddress = await wbtcContract.methods.owner().call();
+    const controllerAddress = await WRXDContract.methods.owner().call();
     console.log("Controller", controllerAddress);
     const controllerContract = await getContractAndCompareCode("Controller",controllerAddress,solcOutput);
     console.log("Controller owner", await controllerContract.methods.owner().call());
@@ -96,16 +96,16 @@ async function check(mainnetUrl) {
       if(custodianDepositAddress == "") console.log("warning: merchant", merchants[i],"custodian deposit address undefined!!!");
       else {
         console.log("merchant", merchants[i],"custodian deposit address",custodianDepositAddress);
-        const balanceResult = await btcBalance(custodianDepositAddress);
+        const balanceResult = await rxdBalance(custodianDepositAddress);
         const balanceQty = parseFloat(balanceResult[0]["quantity"]);
-        btcTotalInventory += balanceQty;
+        rxdTotalInventory += balanceQty;
       }
     }
 
-    console.log("BTC in custoday", btcTotalInventory);
-    console.log("WBTC total supply", wbtcTotalSupply);
-    if(btcTotalInventory >= wbtcTotalSupply) console.log("BTC in custody >= WBTC total supply, ok");
-    else console.log("error: BTC in custody < WBTC total supply");
+    console.log("RXD in custoday", rxdTotalInventory);
+    console.log("WRXD total supply", WRXDTotalSupply);
+    if(rxdTotalInventory >= WRXDTotalSupply) console.log("RXD in custody >= WRXD total supply, ok");
+    else console.log("error: RXD in custody < WRXD total supply");
 
     console.log("\n\n\n");
 }

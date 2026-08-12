@@ -1,10 +1,11 @@
-pragma solidity 0.4.24;
+pragma solidity ^0.8.17;
 
 import "../utils/OwnableContract.sol";
 import "../utils/OwnableContractOwner.sol";
 import "./ControllerInterface.sol";
 import "../factory/MembersInterface.sol";
 import "../token/WrappedToken.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 
 contract Controller is ControllerInterface, OwnableContract, OwnableContractOwner {
@@ -14,7 +15,7 @@ contract Controller is ControllerInterface, OwnableContract, OwnableContractOwne
     address public factory;
 
     constructor(WrappedToken _token) public {
-        require(_token != address(0), "invalid _token address");
+        require(address(_token) != address(0), "invalid _token address");
         token = _token;
     }
 
@@ -27,7 +28,7 @@ contract Controller is ControllerInterface, OwnableContract, OwnableContractOwne
     event MembersSet(MembersInterface indexed members);
 
     function setMembers(MembersInterface _members) external onlyOwner returns (bool) {
-        require(_members != address(0), "invalid _members address");
+        require(address(_members) != address(0), "invalid _members address");
         members = _members;
         emit MembersSet(members);
         return true;
@@ -82,12 +83,12 @@ contract Controller is ControllerInterface, OwnableContract, OwnableContractOwne
         return members.isMerchant(addr);
     }
 
-    function getToken() external view returns (ERC20) {
+    function getToken() external view returns (IERC20) {
         return token;
     }
 
     // overriding
-    function renounceOwnership() public onlyOwner {
+    function renounceOwnership() public override onlyOwner {
         revert("renouncing ownership is blocked.");
     }
 }

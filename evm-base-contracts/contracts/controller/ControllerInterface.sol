@@ -1,6 +1,6 @@
-pragma solidity 0.4.24;
+pragma solidity ^0.8.17;
 
-import "openzeppelin-solidity/contracts/token/ERC20/ERC20.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 
 interface ControllerInterface {
@@ -8,5 +8,5 @@ interface ControllerInterface {
     function burn(uint value) external returns (bool);
     function isCustodian(address addr) external view returns (bool);
     function isMerchant(address addr) external view returns (bool);
-    function getToken() external view returns (ERC20);
+    function getToken() external view returns (IERC20);
 }

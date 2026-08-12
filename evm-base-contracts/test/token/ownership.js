@@ -3,7 +3,7 @@ const { shouldBehaveLikeClaimable } = require("./Claimable.behaviour.js")
 const { shouldBehaveLikeCanReclaimToken } = require("./CanReclaimToken.behaviour.js")
 const { shouldBehaveLikeHasNoEther } = require("./HasNoEther.behaviour.js")
 
-const Token = artifacts.require("./token/WBTC.sol");
+const Token = artifacts.require("./token/WRXD.sol");
 const BasicTokenMock = artifacts.require('BasicTokenMock');
 
 contract('Ownable', function (accounts) {

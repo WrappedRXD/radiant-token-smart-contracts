@@ -1,4 +1,4 @@
-pragma solidity 0.4.24;
+pragma solidity ^0.8.17;
 
 import "../utils/IndexedMapping.sol";
 
@@ -24,7 +24,7 @@ contract IndexedMappingWrapper {
         return data.getValue(index);
     }
 
-    function getValueList() external view returns (address[]) {
+    function getValueList() external view returns (address[] memory) {
         return data.getValueList();
     }
 }

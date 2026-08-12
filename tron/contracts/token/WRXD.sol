@@ -1,4 +1,4 @@
-pragma solidity 0.4.24;
+pragma solidity ^0.4.24;
 
 import "openzeppelin-solidity/contracts/token/ERC20/StandardToken.sol";
 import "openzeppelin-solidity/contracts/token/ERC20/DetailedERC20.sol";
@@ -8,5 +8,5 @@ import "openzeppelin-solidity/contracts/token/ERC20/PausableToken.sol";
 import "../token/WrappedToken.sol";
 
 
-contract WBTC is WrappedToken, DetailedERC20("Wrapped BTC", "WBTC", 8) {}
+contract WRXD is WrappedToken, DetailedERC20("Wrapped RXD", "WRXD", 8) {}
 

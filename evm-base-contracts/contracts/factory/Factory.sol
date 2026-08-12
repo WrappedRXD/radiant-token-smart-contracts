@@ -1,4 +1,4 @@
-pragma solidity 0.4.24;
+pragma solidity ^0.8.17;
 
 import "../utils/OwnableContract.sol";
 import "../controller/ControllerInterface.sol";
@@ -36,10 +36,10 @@ contract Factory is OwnableContract {
     Request[] public mintRequests;
     Request[] public burnRequests;
 
-    constructor(ControllerInterface _controller) public {
-        require(_controller != address(0), "invalid _controller address");
+    constructor(ControllerInterface _controller) {
+        require(address(_controller) != address(0), "invalid _controller address");
         controller = _controller;
-        owner = _controller;
+        _transferOwnership(address(_controller));
     }
 
     modifier onlyMerchant() {
@@ -56,13 +56,13 @@ contract Factory is OwnableContract {
 
     function setCustodianDepositAddress(
         address merchant,
-        string depositAddress
+        string calldata depositAddress
     )
         external
         onlyCustodian
         returns (bool) 
     {
-        require(merchant != 0, "invalid merchant address");
+        require(merchant != address(0), "invalid merchant address");
         require(controller.isMerchant(merchant), "merchant address is not a real merchant.");
         require(!isEmptyString(depositAddress), "invalid asset deposit address");
 
@@ -73,7 +73,7 @@ contract Factory is OwnableContract {
 
     event MerchantDepositAddressSet(address indexed merchant, string depositAddress);
 
-    function setMerchantDepositAddress(string depositAddress) external onlyMerchant returns (bool) {
+    function setMerchantDepositAddress(string calldata depositAddress) external onlyMerchant returns (bool) {
         require(!isEmptyString(depositAddress), "invalid asset deposit address");
 
         merchantDepositAddress[msg.sender] = depositAddress;
@@ -93,8 +93,8 @@ contract Factory is OwnableContract {
 
     function addMintRequest(
         uint amount,
-        string txid,
-        string depositAddress
+        string calldata txid,
+        string calldata depositAddress
     )
         external
         onlyMerchant
@@ -233,7 +233,7 @@ contract Factory is OwnableContract {
         burnRequestNonce[requestHash] = nonce; 
         burnRequests.push(request);
 
-        require(controller.getToken().transferFrom(msg.sender, controller, amount), "transfer tokens to burn failed");
+        require(controller.getToken().transferFrom(msg.sender, address(controller), amount), "transfer tokens to burn failed");
         require(controller.burn(amount), "burn failed");
 
         emit Burned(nonce, msg.sender, amount, depositAddress, timestamp, requestHash);
@@ -250,7 +250,7 @@ contract Factory is OwnableContract {
         bytes32 inputRequestHash
     );
 
-    function confirmBurnRequest(bytes32 requestHash, string txid) external onlyCustodian returns (bool) {
+    function confirmBurnRequest(bytes32 requestHash, string calldata txid) external onlyCustodian returns (bool) {
         uint nonce;
         Request memory request;
 
@@ -279,10 +279,10 @@ contract Factory is OwnableContract {
             uint requestNonce,
             address requester,
             uint amount,
-            string depositAddress,
-            string txid,
+            string memory depositAddress,
+            string memory txid,
             uint timestamp,
-            string status,
+            string memory status,
             bytes32 requestHash
         )
     {
@@ -310,10 +310,10 @@ contract Factory is OwnableContract {
             uint requestNonce,
             address requester,
             uint amount,
-            string depositAddress,
-            string txid,
+            string memory depositAddress,
+            string memory txid,
             uint timestamp,
-            string status,
+            string memory status,
             bytes32 requestHash
         )
     {
@@ -358,7 +358,7 @@ contract Factory is OwnableContract {
         require(requestHash == calcRequestHash(request), "given request hash does not match a pending request");
     }
 
-    function calcRequestHash(Request request) internal pure returns (bytes32) {
+    function calcRequestHash(Request memory request) internal pure returns (bytes32) {
         return keccak256(abi.encode(
             request.requester,
             request.amount,
@@ -369,15 +369,15 @@ contract Factory is OwnableContract {
         ));
     }
 
-    function compareStrings (string a, string b) internal pure returns (bool) {
+    function compareStrings (string memory a, string memory b) internal pure returns (bool) {
         return (keccak256(abi.encodePacked(a)) == keccak256(abi.encodePacked(b)));
     }
 
-    function isEmptyString (string a) internal pure returns (bool) {
+    function isEmptyString (string memory a) internal pure returns (bool) {
         return (compareStrings(a, ""));
     }
 
-    function getStatusString(RequestStatus status) internal pure returns (string) {
+    function getStatusString(RequestStatus status) internal pure returns (string memory) {
         if (status == RequestStatus.PENDING) {
             return "pending";
         } else if (status == RequestStatus.CANCELED) {

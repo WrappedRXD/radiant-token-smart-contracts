@@ -1,4 +1,4 @@
-pragma solidity 0.4.24;
+pragma solidity ^0.8.17;
 
 
 library IndexedMapping {
@@ -13,7 +13,8 @@ library IndexedMapping {
         if (exists(self, val)) return false;
 
         self.valueExists[val] = true;
-        self.valueIndex[val] = self.valueList.push(val) - 1;
+        self.valueList.push(val);
+        self.valueIndex[val] = self.valueList.length - 1;
         return true;
     }
 
@@ -29,7 +30,7 @@ library IndexedMapping {
         // replace value with last value
         self.valueList[index] = lastVal;
         self.valueIndex[lastVal] = index;
-        self.valueList.length--;
+        self.valueList.pop();
 
         // remove value
         delete self.valueExists[val];
@@ -46,7 +47,7 @@ library IndexedMapping {
         return self.valueList[index];
     }
 
-    function getValueList(Data storage self) internal view returns (address[]) {
+    function getValueList(Data storage self) internal view returns (address[] memory) {
         return self.valueList;
     }
 }

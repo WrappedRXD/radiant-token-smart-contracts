@@ -5,6 +5,12 @@ module.exports = {
       runs: 200
     }
   },
+
+  compilers: {
+	solc: {
+	  version: "0.8.17",
+	}
+  },
   contracts_directory: "./contracts",
   networks: {
     development: {

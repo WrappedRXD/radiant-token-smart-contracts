@@ -1,6 +1,7 @@
-pragma solidity 0.4.24;
+pragma solidity ^0.8.17;
 
 import "../utils/OwnableContract.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 
 contract OwnableContractOwner is OwnableContract {
@@ -22,10 +23,10 @@ contract OwnableContractOwner is OwnableContract {
         return true;
     }
 
-    event CalledReclaimToken(OwnableContract ownedContract, ERC20 _token);
+    event CalledReclaimToken(OwnableContract ownedContract, IERC20 _token);
 
-    function callReclaimToken(OwnableContract ownedContract, ERC20 _token) external onlyOwner returns (bool) {
-        require(_token != address(0), "invalid _token address");
+    function callReclaimToken(OwnableContract ownedContract, IERC20 _token) external onlyOwner returns (bool) {
+        require(address(_token) != address(0), "invalid _token address");
         ownedContract.reclaimToken(_token);
         emit CalledReclaimToken(ownedContract, _token);
         return true;
