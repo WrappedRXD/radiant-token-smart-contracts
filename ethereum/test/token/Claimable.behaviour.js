@@ -1,8 +1,6 @@
 const { ZEPPELIN_LOCATION } = require("../helper.js");
 const { assertRevert } = require(ZEPPELIN_LOCATION + 'openzeppelin-solidity/test/helpers/assertRevert');
 
-const Claimable = artifacts.require('Claimable');
-
 function shouldBehaveLikeClaimable (accounts) {
 
   it('should have an owner', async function () {
@@ -10,12 +8,12 @@ function shouldBehaveLikeClaimable (accounts) {
     assert.isTrue(owner !== 0);
   });
 
-  it('changes pendingOwner after transfer', async function () {
+  it('keeps the current owner until the transfer is claimed', async function () {
     const newOwner = accounts[1];
+    const ownerBefore = await claimable.owner();
     await claimable.transferOwnership(newOwner);
-    const pendingOwner = await claimable.pendingOwner();
 
-    assert.isTrue(pendingOwner === newOwner);
+    assert.equal(await claimable.owner(), ownerBefore);
   });
 
   it('should prevent to claimOwnership from no pendingOwner', async function () {

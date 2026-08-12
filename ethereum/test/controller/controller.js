@@ -1,7 +1,7 @@
 const { ZEPPELIN_LOCATION } = require("../helper.js");
 const { expectThrow } = require(ZEPPELIN_LOCATION + 'openzeppelin-solidity/test/helpers/expectThrow');
 
-const WRXD = artifacts.require("./token/WRXD.sol")
+const WRXDArtifact = artifacts.require("./token/WRXD.sol")
 const Members = artifacts.require("./factory/Members.sol")
 const Controller = artifacts.require("./controller/Controller.sol")
 const BasicTokenMock = artifacts.require('BasicTokenMock');
@@ -18,7 +18,7 @@ contract('Controller', function(accounts) {
     let members;
 
     beforeEach('create controller and transfer WRXD ownership to it', async function () {
-        WRXD = await WRXD.new();
+        WRXD = await WRXDArtifact.new();
         controller = await Controller.new(WRXD.address);
         members = await Members.new(admin);
         otherToken = await BasicTokenMock.new(admin, 100);

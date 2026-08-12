@@ -5,7 +5,7 @@ const { expectThrow } = require(ZEPPELIN_LOCATION + 'openzeppelin-solidity/test/
 const { ethSendTransaction, ethGetBalance } = require(ZEPPELIN_LOCATION + 'openzeppelin-solidity/test/helpers/web3');
 
 require("chai")
-    .use(require("chai-as-promised"))
+    .use(require("chai-as-promised").default || require("chai-as-promised"))
     .use(require('chai-bignumber')(BigNumber))
     .should()
 

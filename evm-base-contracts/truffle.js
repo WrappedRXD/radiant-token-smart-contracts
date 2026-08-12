@@ -1,3 +1,21 @@
+const Web3 = require("web3");
+
+function hardhatProvider() {
+  const provider = new Web3.providers.HttpProvider("http://127.0.0.1:8545");
+  const normalize = payload => {
+    if (payload.method === "eth_getBlockByNumber" && typeof payload.params[0] === "number") {
+      payload.params[0] = `0x${payload.params[0].toString(16)}`;
+    }
+    return payload;
+  };
+  const send = provider.send.bind(provider);
+
+  provider.send = (payload, callback) => send(normalize(payload), callback);
+  provider.sendAsync = (payload, callback) => send(normalize(payload), callback);
+
+  return provider;
+}
+
 module.exports = {
   solc: {
     optimizer: {
@@ -14,8 +32,7 @@ module.exports = {
   contracts_directory: "./contracts",
   networks: {
     development: {
-      host: "localhost",
-      port: 8545,
+      provider: hardhatProvider,
       gas: 6000000,
       gasPrice: 40000000000,
       network_id: "*" // Match any network id

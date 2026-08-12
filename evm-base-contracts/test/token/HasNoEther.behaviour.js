@@ -6,7 +6,7 @@ const HasNoEtherTest = artifacts.require('WRXD');
 
 function shouldBehaveLikeHasNoEther (accounts) {
 
-  const amount = web3.toWei('1', 'ether');
+  const amount = web3.utils.toWei('1', 'ether');
 
   it('should be constructible', async function () {
     await HasNoEtherTest.new();

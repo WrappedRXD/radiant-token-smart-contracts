@@ -1,3 +1,7 @@
 build
 .idea
 node_modules
+node
+artifacts
+.agents
+.claude

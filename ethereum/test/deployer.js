@@ -3,7 +3,7 @@ const BigNumber = web3.BigNumber
 const deployer = require("../scripts/deployerImplementation.js");
 
 require("chai")
-    .use(require("chai-as-promised"))
+    .use(require("chai-as-promised").default || require("chai-as-promised"))
     .use(require('chai-bignumber')(BigNumber))
     .should()
 

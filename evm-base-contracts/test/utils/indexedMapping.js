@@ -4,7 +4,7 @@ const { ZEPPELIN_LOCATION } = require("../helper.js");
 const { expectThrow } = require(ZEPPELIN_LOCATION + 'openzeppelin-solidity/test/helpers/expectThrow');
 
 require("chai")
-    .use(require("chai-as-promised"))
+    .use(require("chai-as-promised").default || require("chai-as-promised"))
     .use(require('chai-bignumber')(BigNumber))
     .should()
 

@@ -19,7 +19,7 @@ function shouldBehaveLikePausableToken ([owner, recipient, anotherAccount]) {
           const { logs } = await this.token.pause({ from });
 
           assert.equal(logs.length, 1);
-          assert.equal(logs[0].event, 'Pause');
+          assert.equal(logs[0].event, 'Paused');
         });
       });
 
@@ -63,7 +63,7 @@ function shouldBehaveLikePausableToken ([owner, recipient, anotherAccount]) {
           const { logs } = await this.token.unpause({ from });
 
           assert.equal(logs.length, 1);
-          assert.equal(logs[0].event, 'Unpause');
+          assert.equal(logs[0].event, 'Unpaused');
         });
       });
 

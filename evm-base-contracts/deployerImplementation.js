@@ -37,8 +37,8 @@ module.exports.deploy = async function (inputFile, gasPriceGwei, rpcUrl, dontSen
     };
 
     function findImports (_path) {
-        if(_path.includes("openzeppelin-solidity"))
-            return { contents: fs.readFileSync("node_modules/" + _path, 'utf8') }
+        if(_path.includes("openzeppelin-solidity") || _path.includes("@openzeppelin"))
+          return { contents: fs.readFileSync(path.join(__dirname, "node_modules/", _path), 'utf8') }
         else
             return { contents: fs.readFileSync(path.join(__dirname, "./contracts/", _path), 'utf8') }
     }
@@ -109,7 +109,7 @@ module.exports.deploy = async function (inputFile, gasPriceGwei, rpcUrl, dontSen
         // don't wait for confirmation
         signedTxs.push(signedTx.rawTransaction)
         if (!dontSendTx) {
-            web3.eth.sendSignedTransaction(signedTx.rawTransaction, {from:fromAccount.address});
+          await web3.eth.sendSignedTransaction(signedTx.rawTransaction, {from:fromAccount.address});
         }
     }
 
@@ -158,20 +158,34 @@ module.exports.deploy = async function (inputFile, gasPriceGwei, rpcUrl, dontSen
         /////////////////////////////////////////////////////////////
         networkType = await web3.eth.net.getNetworkType();
         if (networkType == "private") {
-            fundTestRpcAccounts();
+            await fundTestRpcAccounts();
         }
 
         /////////////////////////////////////////////////////////////
 
-        nonce = await web3.eth.getTransactionCount(sender);
+        nonce = await web3.eth.getTransactionCount(sender, "pending");
         console.log("nonce",nonce);
 
         chainId = await web3.eth.net.getId()
         console.log('chainId', chainId);
 
         console.log("starting compilation");
-        const output = await solc.compile({ sources: compilationInput }, 1, findImports);
-        console.log(output.errors);
+        const standardInput = {
+          language: "Solidity",
+          sources: Object.fromEntries(Object.entries(compilationInput).map(([file, content]) => [file, { content }])),
+          settings: { outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } } }
+        };
+        const compiled = JSON.parse(solc.compile(JSON.stringify(standardInput), { import: findImports }));
+        const output = { contracts: {} };
+        for (const [file, contracts] of Object.entries(compiled.contracts || {})) {
+          for (const [name, contract] of Object.entries(contracts)) {
+            output.contracts[`${file}:${name}`] = {
+              bytecode: contract.evm.bytecode.object,
+              interface: JSON.stringify(contract.abi)
+            };
+          }
+        }
+        if (compiled.errors) console.log(compiled.errors);
         console.log("finished compilation");
 
         if (!dontSendTx) {

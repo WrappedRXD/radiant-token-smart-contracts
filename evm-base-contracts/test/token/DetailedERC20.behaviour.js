@@ -18,7 +18,7 @@ function shouldBehaveLikeDetailedERC20 (accounts, _name, _symbol, _decimals) {
 
   it('has an amount of decimals', async function () {
     const decimals = await this.detailedERC20.decimals();
-    decimals.should.be.bignumber.equal(_decimals);
+    assert.equal(decimals.toString(), String(_decimals));
   });
 };
 

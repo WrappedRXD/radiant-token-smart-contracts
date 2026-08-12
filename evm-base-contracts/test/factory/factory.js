@@ -4,11 +4,11 @@ const { ZEPPELIN_LOCATION } = require("../helper.js");
 const { expectThrow } = require(ZEPPELIN_LOCATION + 'openzeppelin-solidity/test/helpers/expectThrow');
 
 require("chai")
-    .use(require("chai-as-promised"))
+    .use(require("chai-as-promised").default || require("chai-as-promised"))
     .use(require('chai-bignumber')(BigNumber))
     .should()
 
-const WRXD = artifacts.require("./token/WRXD.sol")
+const WRXDArtifact = artifacts.require("./token/WRXD.sol")
 const Members = artifacts.require("./factory/Members.sol")
 const Controller = artifacts.require("./controller/Controller.sol")
 const Factory = artifacts.require("./factory/Factory.sol")
@@ -48,7 +48,7 @@ contract('Factory', function(accounts) {
     const txid2 = "a2f2bd19f2d294eec53e0421069c82b949253260c2cadf54eb1f823856923799"
 
     beforeEach('create contracts', async function () {
-        WRXD = await WRXD.new();
+        WRXD = await WRXDArtifact.new();
         controller = await Controller.new(WRXD.address);
         members = await Members.new(admin);
         factory = await Factory.new(controller.address);
@@ -109,7 +109,7 @@ contract('Factory', function(accounts) {
             assert.equal(request[REQUEST_AMOUNT_FIELD], amount)
             assert.equal(request[REQUEST_RXD_DEPOSIT_ADDRESS_FIELD], custodianDepositAddressForMerchant0)
             assert.equal(request[REQUEST_RXD_TXID_FIELD], txid0)
-            assert.equal((request[REQUEST_TIMESTAMP_FIELD]).valueOf(), timestamp.valueOf())
+            assert.equal(request[REQUEST_TIMESTAMP_FIELD].toString(), timestamp.toString())
             assert.equal(request[REQUEST_STATUS_FIELD], REQUEST_STATUS_PENDING)
             assert.equal(request[REQUEST_HASH_FIELD], hash)
 
@@ -172,7 +172,7 @@ contract('Factory', function(accounts) {
         });
 
         it("cancelMintRequest for 0 request hash fails", async function () {
-            await expectThrow(factory.cancelMintRequest(0, {from}), "request hash is 0");
+            await expectThrow(factory.cancelMintRequest('0x' + '00'.repeat(32), {from}), "request hash is 0");
         });
 
         it("cancelMintRequest for already canceled request fails", async function () {
@@ -405,7 +405,7 @@ contract('Factory', function(accounts) {
         it("confirmMintRequest with non exsting request hash", async function () {
             const tx = await factory.addMintRequest(amount, txid0, custodianDepositAddressForMerchant0, {from: merchant0});
             await expectThrow(
-                    factory.confirmMintRequest("hash", {from}),
+                    factory.confirmMintRequest('0x' + '11'.repeat(32), {from}),
                     "given request hash does not match a pending request"
             );
         });
@@ -496,7 +496,7 @@ contract('Factory', function(accounts) {
         it("rejectMintRequest with non exsting request hash", async function () {
             await factory.addMintRequest(amount, txid0, custodianDepositAddressForMerchant0, {from: merchant0});
             await expectThrow(
-                    factory.rejectMintRequest("hash", {from}),
+                    factory.rejectMintRequest('0x' + '11'.repeat(32), {from}),
                     "given request hash does not match a pending request"
             );
         });
@@ -570,7 +570,7 @@ contract('Factory', function(accounts) {
         });
 
         it("confirmBurnRequest with 0 hash fails", async function () {
-            await expectThrow(factory.confirmBurnRequest(0, txid0, {from}), "request hash is 0");
+            await expectThrow(factory.confirmBurnRequest('0x' + '00'.repeat(32), txid0, {from}), "request hash is 0");
         });
 
         it("confirmBurnRequest with non exsting request hash", async function () {
@@ -579,7 +579,7 @@ contract('Factory', function(accounts) {
             await WRXD.approve(factory.address, amount, {from: merchant0});
             await factory.burn(amount, {from: merchant0});
             await expectThrow(
-                    factory.confirmBurnRequest("hash", txid0, {from}),
+                    factory.confirmBurnRequest('0x' + '11'.repeat(32), txid0, {from}),
                     "given request hash does not match a pending request"
             );
         });
@@ -652,21 +652,21 @@ contract('Factory', function(accounts) {
 
         it("confirmMintRequest reverts", async function () {
             await expectThrow(
-                factory.confirmMintRequest("hash", {from: other}),
+                factory.confirmMintRequest('0x' + '11'.repeat(32), {from: other}),
                 "sender not a custodian"
             );
         });
 
         it("rejectMintRequest reverts", async function () {
             await expectThrow(
-                factory.rejectMintRequest("hash", {from: other}),
+                factory.rejectMintRequest('0x' + '11'.repeat(32), {from: other}),
                 "sender not a custodian"
             );
         });
 
         it("confirmBurnRequest reverts", async function () {
             await expectThrow(
-                factory.confirmBurnRequest("hash", txid0, {from}),
+                factory.confirmBurnRequest('0x' + '11'.repeat(32), txid0, {from}),
                 "sender not a custodian"
             );
         });

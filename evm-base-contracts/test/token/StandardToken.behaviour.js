@@ -61,7 +61,7 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
           assert.equal(logs[0].event, 'Transfer');
           assert.equal(logs[0].args.from, owner);
           assert.equal(logs[0].args.to, to);
-          assert(logs[0].args.value.eq(amount));
+          assert.equal(logs[0].args.value.toString(), String(amount));
         });
       });
     });
@@ -89,7 +89,7 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
           assert.equal(logs[0].event, 'Approval');
           assert.equal(logs[0].args.owner, owner);
           assert.equal(logs[0].args.spender, spender);
-          assert(logs[0].args.value.eq(amount));
+          assert.equal(logs[0].args.value.toString(), String(amount));
         });
 
         describe('when there was no approved amount before', function () {
@@ -125,7 +125,7 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
           assert.equal(logs[0].event, 'Approval');
           assert.equal(logs[0].args.owner, owner);
           assert.equal(logs[0].args.spender, spender);
-          assert(logs[0].args.value.eq(amount));
+          assert.equal(logs[0].args.value.toString(), String(amount));
         });
 
         describe('when there was no approved amount before', function () {
@@ -156,21 +156,12 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
       const amount = 100;
       const spender = ZERO_ADDRESS;
 
-      it('approves the requested amount', async function () {
-        await this.token.approve(spender, amount, { from: owner });
-
-        const allowance = await this.token.allowance(owner, spender);
-        assert.equal(allowance, amount);
+      it('rejects approval to the zero address', async function () {
+        await assertRevert(this.token.approve(spender, amount, { from: owner }));
       });
 
-      it('emits an approval event', async function () {
-        const { logs } = await this.token.approve(spender, amount, { from: owner });
-
-        assert.equal(logs.length, 1);
-        assert.equal(logs[0].event, 'Approval');
-        assert.equal(logs[0].args.owner, owner);
-        assert.equal(logs[0].args.spender, spender);
-        assert(logs[0].args.value.eq(amount));
+      it('does not emit an approval event', async function () {
+        await assertRevert(this.token.approve(spender, amount, { from: owner }));
       });
     });
   });
@@ -203,17 +194,17 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
             await this.token.transferFrom(owner, to, amount, { from: spender });
 
             const allowance = await this.token.allowance(owner, spender);
-            assert(allowance.eq(0));
+            assert.equal(allowance.toString(), '0');
           });
 
           it('emits a transfer event', async function () {
             const { logs } = await this.token.transferFrom(owner, to, amount, { from: spender });
 
-            assert.equal(logs.length, 1);
-            assert.equal(logs[0].event, 'Transfer');
-            assert.equal(logs[0].args.from, owner);
-            assert.equal(logs[0].args.to, to);
-            assert(logs[0].args.value.eq(amount));
+            const transfer = logs.find(log => log.event === 'Transfer');
+            assert.exists(transfer);
+            assert.equal(transfer.args.from, owner);
+            assert.equal(transfer.args.to, to);
+            assert.equal(transfer.args.value.toString(), String(amount));
           });
         });
 
@@ -273,11 +264,11 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
         it('emits an approval event', async function () {
           const { logs } = await this.token.decreaseApproval(spender, amount, { from: owner });
 
-          assert.equal(logs.length, 1);
-          assert.equal(logs[0].event, 'Approval');
-          assert.equal(logs[0].args.owner, owner);
-          assert.equal(logs[0].args.spender, spender);
-          assert(logs[0].args.value.eq(0));
+          const approval = logs.find(log => log.event === 'Approval');
+          assert.exists(approval);
+          assert.equal(approval.args.owner, owner);
+          assert.equal(approval.args.spender, spender);
+          assert.equal(approval.args.value.toString(), '0');
         });
 
         describe('when there was no approved amount before', function () {
@@ -323,11 +314,11 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
         it('emits an approval event', async function () {
           const { logs } = await this.token.decreaseApproval(spender, amount, { from: owner });
 
-          assert.equal(logs.length, 1);
-          assert.equal(logs[0].event, 'Approval');
-          assert.equal(logs[0].args.owner, owner);
-          assert.equal(logs[0].args.spender, spender);
-          assert(logs[0].args.value.eq(0));
+          const approval = logs.find(log => log.event === 'Approval');
+          assert.exists(approval);
+          assert.equal(approval.args.owner, owner);
+          assert.equal(approval.args.spender, spender);
+          assert.equal(approval.args.value.toString(), '0');
         });
 
         describe('when there was no approved amount before', function () {
@@ -358,21 +349,12 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
       const amount = 100;
       const spender = ZERO_ADDRESS;
 
-      it('decreases the requested amount', async function () {
-        await this.token.decreaseApproval(spender, amount, { from: owner });
-
-        const allowance = await this.token.allowance(owner, spender);
-        assert.equal(allowance, 0);
+      it('rejects approval changes for the zero address', async function () {
+        await assertRevert(this.token.decreaseApproval(spender, amount, { from: owner }));
       });
 
-      it('emits an approval event', async function () {
-        const { logs } = await this.token.decreaseApproval(spender, amount, { from: owner });
-
-        assert.equal(logs.length, 1);
-        assert.equal(logs[0].event, 'Approval');
-        assert.equal(logs[0].args.owner, owner);
-        assert.equal(logs[0].args.spender, spender);
-        assert(logs[0].args.value.eq(0));
+      it('does not emit an approval event', async function () {
+        await assertRevert(this.token.decreaseApproval(spender, amount, { from: owner }));
       });
     });
   });
@@ -391,7 +373,7 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
           assert.equal(logs[0].event, 'Approval');
           assert.equal(logs[0].args.owner, owner);
           assert.equal(logs[0].args.spender, spender);
-          assert(logs[0].args.value.eq(amount));
+          assert.equal(logs[0].args.value.toString(), String(amount));
         });
 
         describe('when there was no approved amount before', function () {
@@ -427,7 +409,7 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
           assert.equal(logs[0].event, 'Approval');
           assert.equal(logs[0].args.owner, owner);
           assert.equal(logs[0].args.spender, spender);
-          assert(logs[0].args.value.eq(amount));
+          assert.equal(logs[0].args.value.toString(), String(amount));
         });
 
         describe('when there was no approved amount before', function () {
@@ -457,21 +439,12 @@ function shouldBehaveLikeStandardToken ([owner, recipient, anotherAccount]) {
     describe('when the spender is the zero address', function () {
       const spender = ZERO_ADDRESS;
 
-      it('approves the requested amount', async function () {
-        await this.token.increaseApproval(spender, amount, { from: owner });
-
-        const allowance = await this.token.allowance(owner, spender);
-        assert.equal(allowance, amount);
+      it('rejects approval changes for the zero address', async function () {
+        await assertRevert(this.token.increaseApproval(spender, amount, { from: owner }));
       });
 
-      it('emits an approval event', async function () {
-        const { logs } = await this.token.increaseApproval(spender, amount, { from: owner });
-
-        assert.equal(logs.length, 1);
-        assert.equal(logs[0].event, 'Approval');
-        assert.equal(logs[0].args.owner, owner);
-        assert.equal(logs[0].args.spender, spender);
-        assert(logs[0].args.value.eq(amount));
+      it('does not emit an approval event', async function () {
+        await assertRevert(this.token.increaseApproval(spender, amount, { from: owner }));
       });
     });
   });

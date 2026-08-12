@@ -17,18 +17,21 @@
   },
   "homepage": "https://github.com/KyberNetwork/bitcoin-token-smart-contracts#readme",
   "dependencies": {
+    "@openzeppelin/contracts": "4.9.6",
     "bignumber.js": "^11.1.5",
     "chai": "^6.2.2",
     "chai-as-promised": "^8.0.2",
     "chai-bignumber": "^3.1.0",
     "find-parent-dir": "^0.3.1",
-    "@openzeppelin/contracts": "4.9.6",
     "rlp": "^3.0.0",
     "solc": "0.8.17",
     "solhint": "^6.2.3",
     "solidity-coverage": "^0.8.17",
     "truffle": "^5.11.5",
-    "web3": "^4.16.0",
+    "web3": "^1.10.0",
     "yargs": "^18.1.0"
+  },
+  "devDependencies": {
+    "ts-node": "^10.9.2"
   }
 }

@@ -6,7 +6,7 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 // empty block is used as this contract just inherits others.
 contract OwnableContract is Ownable {
-	address private pendingOwner;
+	address public pendingOwner;
 	function transferOwnership(address newOwner) public override onlyOwner {
 		require(newOwner != address(0), "Ownable: new owner is the zero address");
 		pendingOwner = newOwner;
