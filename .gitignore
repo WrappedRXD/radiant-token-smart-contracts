@@ -5,3 +5,17 @@ node
 artifacts
 .agents
 .claude
+wrxd-secrets/
+**/mainnet*.json
+**/*deployment*.log
+/ethereum/.deps/
+
+# Local credentials and generated relay files
+.env
+.env.*
+!.env.example
+/secrets.txt
+/data.txt
+/relay/dist/
+/relay/relay-state.sqlite*
+/relay/state.json
