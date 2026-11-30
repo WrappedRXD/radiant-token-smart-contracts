@@ -85,7 +85,7 @@ RELAY_TEST_EVM_URL=http://127.0.0.1:8545 \
 npm --prefix relay run test:integration
 ```
 
-The suite creates disposable EVM accounts and a Safe 2 of 3, deploys WRXD, mines a Radiant deposit, and exercises mint, redemption, and recovery. The Safe fixture verifies the release archive before loading its bytecode. Set `RELAY_TEST_SAFE_TARBALL` to a previously downloaded Safe 1.4.1 archive to run that part offline.
+The suite creates disposable EVM accounts, a Safe 2 of 3, and a separate Radiant 2-of-3 vault. It deploys WRXD, mines a deposit to the vault, and exercises mint, redemption, and recovery. The Safe fixture verifies the release archive before loading its bytecode. Set `RELAY_TEST_SAFE_TARBALL` to a previously downloaded Safe 1.4.1 archive to run that part offline.
 
 ### Keep a local relay running
 
@@ -175,7 +175,7 @@ In another terminal, run `curl --fail http://127.0.0.1:3001/health`. After succe
 ## Publish (production)
 
 1. **Pin and verify the release.** Use a clean checkout of the reviewed commit. Repeat the Install commands and record the commit, exact compiler settings, and artifacts. Rehearse with `RELAY_NETWORK=testnet` on Sepolia and Radiant testnet before enabling deposits on mainnet.
-2. **Prepare governance and custody.** Use an official Safe 1.4.1 proxy with two of three reviewed signers and no active module or guard. Use separate deployer, custodian, and merchant accounts. Sync a private Radiant mainnet node with `txindex=1`, load the dedicated custody wallet, and configure persistent journals, backups, monitoring, and host-level supervision. [Safe deployments](https://github.com/safe-global/safe-deployments/blob/main/src/assets/v1.4.1/safe.json)
+2. **Prepare governance and custody.** Use an official Safe 1.4.1 proxy with two of three reviewed signers and no active module or guard. Use separate deployer, custodian, and merchant accounts. Sync a private Radiant node with `txindex=1` and prepare a separate Radiant 2-of-3 vault with a watch-only wallet. Configure persistent journals, backups, monitoring, and host-level supervision. [Safe deployments](https://github.com/safe-global/safe-deployments/blob/main/src/assets/v1.4.1/safe.json) · [Radiant vault setup](relay/README.md#prepare-the-radiant-vault)
 3. **Review the deploy plan.** In `relay/`, securely supply `RELAY_NETWORK=mainnet`, `RPC_URL`, `DEPLOYER_PRIVATE_KEY`, `GOVERNANCE_ADDRESS`, `GOVERNANCE_OWNERS` (three comma-separated addresses), `CUSTODIAN_ADDRESS`, `MERCHANT_ADDRESS`, and `DEPLOYMENT_STATE_PATH`. Run the preview first. Check chain ID 1, roles, predicted addresses, and available ETH. Run the broadcast command only after approval.
 
    ```bash
@@ -187,6 +187,6 @@ In another terminal, run `curl --fail http://127.0.0.1:3001/health`. After succe
    The deployer prints the deployed addresses and receipts. To resume an interrupted deployment, reuse the original journal, artifacts, addresses, and signer.
 
 4. **Claim ownership and verify.** Have the Safe call `claimOwnership()` on Controller and Members. Confirm that both are owned by the Safe, that Controller owns WRXD, and that Controller points to the deployed Factory and Members. Verify the four contracts on the explorer using the exact compiler input and settings. Register the merchant's dedicated custody deposit address and set the merchant's own payout address. [Etherscan verification](https://docs.etherscan.io/api-reference/endpoint/verifysourcecode)
-5. **Start and pilot the relay.** In the custodian environment, configure the Ethereum and Radiant RPCs, `FACTORY_ADDRESS`, `TOKEN_ADDRESS`, the merchant and deposit addresses, the Safe and its owners, `CUSTODIAN_PRIVATE_KEY`, `MINT_FEE_BPS`, and the persistent `RELAY_STATE_PATH`. Start with `npm start`. Confirm HTTP 200 from `/health`, reconcile reserves, and complete a small mint and redemption before opening deposits. See the [custody runbook](relay/README.md#first-live-deployment) for operation and recovery.
+5. **Start and pilot the relay.** In the custodian environment, configure the Ethereum RPC and the watch-only Radiant wallet RPC, `FACTORY_ADDRESS`, `TOKEN_ADDRESS`, the merchant and deposit addresses, the Safe and its owners, `CUSTODIAN_PRIVATE_KEY` (the Ethereum signer), `RXD_CUSTODY_PUBLIC_KEYS`, `MINT_FEE_BPS`, and the persistent `RELAY_STATE_PATH`. Start with `npm start`. Confirm HTTP 200 from `/health`, reconcile reserves, and complete a small mint and two-signature redemption before opening deposits. See the [custody runbook](relay/README.md#first-live-deployment) for operation and recovery.
 
 Use `relay/scripts/deploy.ts` for current deployments. The [legacy deployment manual](docs/mainnet-deployment.md) documents the older deployer.

@@ -80,7 +80,7 @@ Done by calling
 ```burn(uint amount)```
 where the amount is in Satoshi.
 
-When calling this function the merchant WRXD will be burned, and the custodian will later send the exact burned amount in RXD (the custody wallet covers the network fee separately) to the merchant RXD deposit address (that was set in the initial setup).
+This burns the merchant's WRXD. Two Radiant vault signers approve the payment, and the custody relay sends the exact burned amount in RXD to the merchant's recorded payout address. The vault pays the network fee separately.
 
 ***DO NOT call `burn` in WRXD token contract, you will lose your WRXD forever***
 

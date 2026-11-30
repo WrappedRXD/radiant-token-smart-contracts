@@ -1,12 +1,19 @@
 import { JsonRpcProvider } from 'ethers';
 import getNetwork, { type Network } from './network.js';
 import rpcRequest from './rpc.js';
+import RadiantRPC, { type RadiantNetwork } from './RadiantRPC.js';
 
 /** Reads a required configuration value without printing its contents. */
 export function required(name: string): string {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`Set ${name} before running this command`);
   return value;
+}
+
+/** Opens the Radiant node with the public custody policy required outside regtest. */
+export function connectRadiant(network: RadiantNetwork): RadiantRPC {
+  const owners = network === 'regtest' ? process.env.RXD_CUSTODY_PUBLIC_KEYS : required('RXD_CUSTODY_PUBLIC_KEYS');
+  return new RadiantRPC(required('RADIANT_RPC_URL'), network, owners?.trim() || undefined);
 }
 
 /** Opens only the explicitly configured Ethereum network. */

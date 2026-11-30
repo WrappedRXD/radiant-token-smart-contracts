@@ -1,11 +1,10 @@
 import 'dotenv/config';
 import { readFile } from 'node:fs/promises';
 import { Wallet, getAddress } from 'ethers';
-import connectEthereum, { required } from '../src/config.js';
+import connectEthereum, { connectRadiant, required } from '../src/config.js';
 import Factory from '../src/factory.js';
 import getNetwork from '../src/network.js';
 import Payout from '../src/payout.js';
-import RadiantRPC from '../src/RadiantRPC.js';
 import verifyGovernance, { governanceOwners } from '../src/governance.js';
 
 /** Submits or resumes one operator-signed payout using the custody outbox. */
@@ -21,7 +20,7 @@ export default async function settleBurn(): Promise<void> {
   const provider = await connectEthereum(network);
 
   try {
-    const radiant = new RadiantRPC(required('RADIANT_RPC_URL'), network.radiant);
+    const radiant = connectRadiant(network.radiant);
     await radiant.assertNetwork();
     await radiant.assertSynced();
     const factory = new Factory(provider, factoryAddress, new Wallet(required('CUSTODIAN_PRIVATE_KEY'), provider), network.ethereumBlock);

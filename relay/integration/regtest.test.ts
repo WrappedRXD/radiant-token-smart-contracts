@@ -8,6 +8,7 @@ import radiantjs from '@radiant-core/radiantjs';
 import { Contract, ContractFactory, JsonRpcProvider, Wallet, ZeroAddress, formatUnits, parseEther, parseUnits, toQuantity } from 'ethers';
 import deploySafe from './safe.js';
 import faultProxy, { supervisedRelay, until } from './faults.js';
+import custodyVault from '../src/custody.js';
 
 const radiantData = process.env.RELAY_TEST_RADIANT_DATADIR;
 
@@ -24,15 +25,35 @@ async function runRegtest(t: TestContext) {
 
   const directory = await mkdtemp(join(tmpdir(), 'wrxd-live-regtest-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  /** Calls the isolated Radiant daemon through its temporary wallet. */
-  function radiant(...args: string[]) {
+  /** Calls the isolated Radiant daemon with explicit wallet routing. */
+  function radiantRpc(wallet: string, ...args: string[]) {
     return execFileSync('../node/radiant-cli', [
-      `-datadir=${radiantData}`, `-rpcport=${rxd.port || '18443'}`, ...args,
+      `-datadir=${radiantData}`, `-rpcport=${rxd.port || '18443'}`, `-rpcwallet=${wallet}`, ...args,
     ], { encoding: 'utf8' }).trim();
   }
 
+  const walletTag = directory.split('-').at(-1);
+  const fundingWallet = `funding-${walletTag}`;
+  const watchWallet = `reserves-${walletTag}`;
+  radiantRpc('', 'createwallet', fundingWallet);
+  radiantRpc('', 'createwallet', watchWallet, 'true');
+  /** Calls RPCs through the disposable mining wallet. */
+  function radiant(...args: string[]) {
+    return radiantRpc(fundingWallet, ...args);
+  }
+
   assert.equal(JSON.parse(radiant('getblockchaininfo')).chain, 'regtest');
-  const [miner, deposit] = Array.from({ length: 2 }, () => radiant('getnewaddress'));
+  const radiantSigners = Array.from({ length: 3 }, () => new radiantjs.PrivateKey(undefined, radiantjs.Networks.testnet));
+  const radiantOwners = radiantSigners.map(signer => signer.publicKey.toString()).join(',');
+  const vault = custodyVault(radiantOwners, 'regtest');
+  const deposit = vault.address;
+  radiantRpc(watchWallet, 'importaddress', deposit, 'WRXD vault', 'false');
+  const vaultInfo = JSON.parse(radiantRpc(watchWallet, 'getaddressinfo', deposit));
+  assert.equal(vaultInfo.ismine, false);
+  assert.equal(vaultInfo.iswatchonly, true);
+  assert.equal(vaultInfo.scriptPubKey, vault.script);
+  assert.equal(JSON.parse(radiantRpc(watchWallet, 'getwalletinfo')).private_keys_enabled, false);
+  const miner = radiant('getnewaddress');
   const payoutAddress = new radiantjs.PrivateKey(undefined, radiantjs.Networks.testnet).toAddress().toString();
   radiant('generatetoaddress', '101', miner);
   const rawDeposit = radiant('sendtoaddress', deposit, '1.23456789');
@@ -45,6 +66,7 @@ async function runRegtest(t: TestContext) {
   const [name, password] = (await readFile(join(radiantData, 'regtest', '.cookie'), 'utf8')).trim().split(':');
   rxd.username = name;
   rxd.password = password;
+  rxd.pathname = `/wallet/${watchWallet}`;
 
   const deployer = Wallet.createRandom().connect(provider);
   const safeOwners = Array.from({ length: 3 }, () => Wallet.createRandom().connect(provider));
@@ -69,6 +91,7 @@ async function runRegtest(t: TestContext) {
     GOVERNANCE_ADDRESS: governance, GOVERNANCE_OWNERS: safeOwners.map(owner => owner.address).join(','), CUSTODIAN_ADDRESS: custodian.address,
     CUSTODIAN_PRIVATE_KEY: custodian.privateKey, MERCHANT_ADDRESS: merchant.address,
     MERCHANT_PRIVATE_KEY: merchant.privateKey, MINT_FEE_BPS: '200', RXD_DEPOSIT_ADDRESS: deposit,
+    RXD_CUSTODY_PUBLIC_KEYS: radiantOwners,
     DEPLOYMENT_STATE_PATH: join(directory, 'deployment.sqlite'), RELAY_STATE_PATH: join(directory, 'relay.sqlite'),
   };
 
@@ -76,6 +99,7 @@ async function runRegtest(t: TestContext) {
   function run(...args: string[]) {
     return execFileSync(process.execPath, args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   }
+  assert.deepEqual(JSON.parse(run('--import', 'tsx', 'scripts/custody-vault.ts')), vault);
   const deploy = ['--import', 'tsx', 'scripts/deploy.ts'];
   const actualOwners = env.GOVERNANCE_OWNERS;
   env.GOVERNANCE_OWNERS = [safeOwners[0].address, safeOwners[1].address, Wallet.createRandom().address].join(',');
@@ -157,6 +181,7 @@ async function runRegtest(t: TestContext) {
     'function burn(uint256) returns(bool)',
     'function cancelBurnRequest(bytes32)',
     'function registerBurnPayout(bytes32,string)',
+    'function burnPayout(bytes32) view returns(bytes32)',
     'function getBurnRequest(uint256) view returns(uint256,address,uint256,string,string,uint256,string,bytes32)',
     'function outstandingRedemptions() view returns(uint256)',
     'event MintConfirmed(uint256 indexed nonce, address indexed requester, uint256 amount, string rxdDepositAddress, string rxdTxid, uint256 timestamp, bytes32 requestHash)',
@@ -179,6 +204,9 @@ async function runRegtest(t: TestContext) {
   run('dist/index.js', '--once');
   assert.equal(await token.balanceOf(merchant.address), 0n);
   radiant('generatetoaddress', '1', miner);
+  env.RXD_CUSTODY_PUBLIC_KEYS = radiantOwners.split(',').with(0, new radiantjs.PrivateKey().publicKey.toString()).join(',');
+  assert.throws(() => run('dist/index.js', '--once'), /reserves are below|configured watch-only 2-of-3 vault/);
+  env.RXD_CUSTODY_PUBLIC_KEYS = radiantOwners;
   governanceTransactions.pause = await execute(controller, controllerContract.interface.encodeFunctionData('pause'), initialQuorum);
   assert.equal(await token.paused(), true);
   const pending = await factory.getMintRequest(1);
@@ -237,18 +265,53 @@ async function runRegtest(t: TestContext) {
   );
   await until(async () => await service.health() === 503, 'live relay observes merchant revocation');
 
-  /** Creates a signed transaction with a distinct locktime, without broadcasting. */
-  function signedPayout(locktime: number) {
-    const raw = radiant('createrawtransaction', '[]', JSON.stringify({ [payoutAddress]: 0.23456789 }), String(locktime));
-    const funded = JSON.parse(radiant('fundrawtransaction', raw)).hex;
-    const signed = JSON.parse(radiant('signrawtransactionwithwallet', funded));
-    assert.equal(signed.complete, true);
-    return signed.hex as string;
+  /** Gets a confirmed watch-only vault output and its previous transaction data. */
+  function vaultFunding() {
+    const [output] = JSON.parse(radiantRpc(watchWallet, 'listunspent', '6'));
+    assert.ok(output);
+    assert.equal(output.spendable, false);
+    assert.equal(output.scriptPubKey, vault.script);
+    return { ...output, redeemScript: vault.redeemScript };
   }
 
+  /** Signs the same transaction successively with independent disposable keys. */
+  function signedVaultSpend(
+    funding: ReturnType<typeof vaultFunding>, outputs: Record<string, string>, quorum: number[], locktime = 0,
+  ) {
+    const input = JSON.stringify([{ txid: funding.txid, vout: funding.vout }]);
+    const raw = radiant('createrawtransaction', input, JSON.stringify(outputs), String(locktime));
+    let signed: { hex: string } = { hex: raw };
+    for (const signer of quorum) {
+      signed = JSON.parse(radiant('signrawtransactionwithkey', signed.hex,
+        JSON.stringify([radiantSigners[signer].toWIF()]), JSON.stringify([funding]), 'ALL|FORKID'));
+    }
+    return signed.hex;
+  }
+
+  const payoutFunding = vaultFunding();
+  const fee = parseUnits('0.01', 8);
+  const change = parseUnits(String(payoutFunding.amount), 8) - payoutAmount - fee;
+  const payoutOutputs = {
+    [payoutAddress]: formatUnits(payoutAmount, 8),
+    [deposit]: formatUnits(change, 8),
+  };
   const signedPath = join(directory, 'signed.hex');
-  await writeFile(signedPath, signedPayout(0));
   const settle = ['--import', 'tsx', 'scripts/06-settle-burn.ts'];
+  const partiallySigned = signedVaultSpend(payoutFunding, payoutOutputs, [0]);
+  assert.equal(JSON.parse(radiant('testmempoolaccept', JSON.stringify([partiallySigned])))[0].allowed, false);
+  await writeFile(signedPath, partiallySigned);
+  assert.throws(() => run(...settle, '--enqueue', '0', signedPath), /rejected the prepared payout in mempool preflight/);
+  const pendingBurn = await factory.getBurnRequest(0);
+  assert.equal(pendingBurn[6], 'pending');
+  assert.equal(await factory.burnPayout(pendingBurn[7]), '0x' + '00'.repeat(32));
+  assert.deepEqual(JSON.parse(radiant('getrawmempool')), []);
+  await writeFile(signedPath, signedVaultSpend(payoutFunding, {
+    [payoutAddress]: formatUnits(payoutAmount, 8), [miner]: formatUnits(change, 8),
+  }, [0, 1]));
+  assert.throws(() => run(...settle, '--enqueue', '0', signedPath), /change must return to the 2-of-3 vault/);
+  const fullySigned = signedVaultSpend(payoutFunding, payoutOutputs, [0, 1]);
+  assert.equal(JSON.parse(radiant('testmempoolaccept', JSON.stringify([fullySigned])))[0].allowed, true);
+  await writeFile(signedPath, fullySigned);
   const beforePayout = service.workers().length;
   let payoutInterrupted = false;
   rxdProxy.cutAfter('sendrawtransaction', () => {
@@ -261,7 +324,7 @@ async function runRegtest(t: TestContext) {
   const [outgoing] = JSON.parse(radiant('getrawmempool'));
   assert.ok(outgoing);
   Object.assign(env, { RELAY_STATE_PATH: join(directory, 'fresh.sqlite') });
-  await writeFile(signedPath, signedPayout(1));
+  await writeFile(signedPath, signedVaultSpend(payoutFunding, payoutOutputs, [1, 2], 1));
   assert.throws(() => run(...settle, '0', signedPath), /different payout is already registered/);
   assert.deepEqual(JSON.parse(radiant('getrawmempool')), [outgoing]);
 
@@ -275,6 +338,7 @@ async function runRegtest(t: TestContext) {
   assert.equal(burn[4], outgoing);
   assert.equal(burn[6], 'approved');
   assert.equal(JSON.parse(radiant('getrawtransaction', outgoing, 'true')).confirmations, 6);
+  assert.equal(parseUnits(String(vaultFunding().amount), 8), change);
   assert.deepEqual(JSON.parse(radiant('getrawmempool')), []);
   assert.equal(service.workers().length, 3);
   governanceTransactions['restore merchant'] = await execute(
@@ -305,28 +369,16 @@ async function runRegtest(t: TestContext) {
 
   await (await makeBurn(reversibleAmount)).wait();
   const recoverable = await factory.getBurnRequest(2);
-  const funding = (JSON.parse(radiant('listunspent', '6')) as Array<{
-    txid: string; vout: number; amount: number; spendable: boolean;
-  }>).find(output => output.spendable && output.amount > 0.3);
-  assert.ok(funding);
-  const reclaimAddress = radiant('getnewaddress');
-  const input = JSON.stringify([{ txid: funding.txid, vout: funding.vout }]);
-  const funds = parseUnits(String(funding.amount), 8) - parseUnits('0.05', 8);
-  /** Signs a payout or competing spend of the same regtest outpoint. */
-  function signAlternative(outputs: Record<string, string>): string {
-    const raw = radiant('createrawtransaction', input, JSON.stringify(outputs));
-    const signed = JSON.parse(radiant('signrawtransactionwithwallet', raw));
-    assert.equal(signed.complete, true);
-    return signed.hex;
-  }
-  const original = signAlternative({
+  const funding = vaultFunding();
+  const funds = parseUnits(String(funding.amount), 8) - fee;
+  const original = signedVaultSpend(funding, {
     [payoutAddress]: formatUnits(reversibleAmount, 8),
-    [reclaimAddress]: formatUnits(funds - reversibleAmount, 8),
-  });
+    [deposit]: formatUnits(funds - reversibleAmount, 8),
+  }, [0, 1]);
   const originalTxid = JSON.parse(radiant('decoderawtransaction', original)).txid;
   await (await factory.registerBurnPayout(recoverable[7], originalTxid)).wait();
   await assert.rejects(merchantFactory.getFunction('cancelBurnRequest').staticCall(recoverable[7]), /burn already has a payout/);
-  const conflict = radiant('sendrawtransaction', signAlternative({ [reclaimAddress]: formatUnits(funds, 8) }));
+  const conflict = radiant('sendrawtransaction', signedVaultSpend(funding, { [deposit]: formatUnits(funds, 8) }, [1, 2]));
   await writeFile(signedPath, original);
   const prepare = ['--import', 'tsx', 'scripts/07-prepare-burn-recovery.ts', '2', signedPath, conflict];
   assert.throws(() => run(...prepare), /needs six Radiant confirmations/);
@@ -345,14 +397,18 @@ async function runRegtest(t: TestContext) {
     (await factory.getBurnRequest(2))[7], originalTxid,
   ), /request is not pending/);
 
-  radiant('sendtoaddress', payoutAddress, radiant('getbalance'), '', '', 'true');
+  const remaining = vaultFunding();
+  radiant('sendrawtransaction', signedVaultSpend(remaining, {
+    [miner]: formatUnits(parseUnits(String(remaining.amount), 8) - fee, 8),
+  }, [1, 2]));
   assert.throws(() => run('dist/index.js', '--once'), /reserves are below outstanding liabilities/);
+  t.diagnostic(`Radiant 2-of-3 watch-only vault ${deposit}: single signature rejected, change preserved, final payout ${outgoing}`);
   t.diagnostic(`Safe ${governance} (2 of 3), Controller owner ${await controllerContract.owner()}, Members owner ${await membersContract.owner()}, WRXD owner ${await token.owner()}`);
   t.diagnostic('SIGKILL após mint Ethereum e envio RXD: três gerações de worker, um MintConfirmed e um BurnConfirmed');
   t.diagnostic(`Governance transactions on local Ethereum: ${JSON.stringify(governanceTransactions)}`);
 }
 
-test('Safe 2 of 3 governs deployment, mint, reserves and redemption on local Radiant and Ethereum', {
+test('Ethereum Safe and Radiant vault use independent 2-of-3 quorums through mint and redemption', {
   skip: !radiantData,
 }, runRegtest);
 

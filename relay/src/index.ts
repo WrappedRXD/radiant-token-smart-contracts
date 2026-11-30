@@ -2,10 +2,9 @@ import 'dotenv/config';
 import { setTimeout } from 'node:timers/promises';
 import express from 'express';
 import { Contract, Wallet, getAddress } from 'ethers';
-import connectEthereum, { mintFee, required } from './config.js';
+import connectEthereum, { connectRadiant, mintFee, required } from './config.js';
 import getNetwork from './network.js';
 import Factory from './factory.js';
-import RadiantRPC from './RadiantRPC.js';
 import Relayer from './relayer.js';
 import Payout from './payout.js';
 import verifyGovernance, { governanceOwners } from './governance.js';
@@ -22,7 +21,7 @@ async function main(): Promise<void> {
   const merchant = getAddress(required('MERCHANT_ADDRESS'));
   const depositAddress = required('RXD_DEPOSIT_ADDRESS');
   const signerKey = required('CUSTODIAN_PRIVATE_KEY');
-  const radiant = new RadiantRPC(required('RADIANT_RPC_URL'), network.radiant);
+  const radiant = connectRadiant(network.radiant);
   const governance = network.radiant !== 'regtest' || process.env.GOVERNANCE_ADDRESS
     ? getAddress(required('GOVERNANCE_ADDRESS')) : undefined;
   const owners = governance ? governanceOwners() : [];

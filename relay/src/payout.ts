@@ -41,6 +41,7 @@ export default class Payout {
       throw new Error('A different payout is already registered on Ethereum');
     }
     if (await this.factory.used(candidate.txid)) throw new Error('Payout transaction already used on Ethereum');
+    await this.radiant.assertPayoutCustody(signedHex, burn.address);
     if (commitment.latest === unregistered && !this.readSaved(nonce)) {
       await this.radiant.assertBroadcastable(signedHex, candidate.txid);
     }
@@ -93,9 +94,11 @@ export default class Payout {
     let commitment = await this.factory.readPayout(burn.hash);
     const payment = this.radiant.payment(saved.raw, burn.address, true);
     if (payment.txid !== saved.txid || payment.amount !== burn.amount) throw new Error('Signed payout does not match the outbox record');
+    await this.radiant.assertPayoutCustody(saved.raw, burn.address);
     if (await this.factory.used(saved.txid)) throw new Error('Journaled payout transaction already used on Ethereum');
     if (commitment.latest === unregistered) {
       if (await this.radiant.hasTransaction(saved.txid)) throw new Error('Payout was broadcast outside its Ethereum commitment');
+      await this.radiant.assertBroadcastable(saved.raw, saved.txid);
       await this.factory.registerPayout(burn.hash, saved.txid);
       commitment = await this.factory.readPayout(burn.hash);
     }
