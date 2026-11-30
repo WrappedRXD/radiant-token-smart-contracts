@@ -2,7 +2,10 @@
 
 process.on('unhandledRejection', console.error.bind(console))
 
-const { inputFile, gasPriceGwei, rpcUrl, dontSendTx } = require('yargs')
+const yargs = require('yargs/yargs');
+const { hideBin } = require('yargs/helpers');
+
+const { inputFile, gasPriceGwei, rpcUrl, dontSendTx } = yargs(hideBin(process.argv))
   .usage('Usage: $0 --input-file [file] --gas-price-gwei [gwei] --rpc-url [url] --dont-send-tx [bool]')
   .demandOption(['inputFile', 'gasPriceGwei', 'rpcUrl'])
   .boolean('dontSendTx')

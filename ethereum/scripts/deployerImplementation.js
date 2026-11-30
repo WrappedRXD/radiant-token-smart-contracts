@@ -7,6 +7,9 @@ module.exports.deploy = async function (inputFile, gasPriceGwei, rpcUrl, dontSen
     const BigNumber = require('bignumber.js')
     const solc = require('solc')
 
+    let custodianBtcDepositAddress = "1Dcm9hCtXSwKvwL3wapouupDoJ2AQPG87h"; //RXD custodian address
+    let merchantBtcDepositAddress = "16Dwdw7QvZhsz2p6Bes6yf8zy2yLTeZRkr"; //RXD merchant address
+
     const web3 = new Web3(new Web3.providers.HttpProvider(rpcUrl));
     const gasPrice = BigNumber(gasPriceGwei).times(10 ** 9);
     const signedTxs = [];
@@ -131,19 +134,28 @@ module.exports.deploy = async function (inputFile, gasPriceGwei, rpcUrl, dontSen
     }
 
     async function waitForEth(address) {
-        while(true) {
-            const balance = await web3.eth.getBalance(address);
-            console.log("waiting for balance to account " + address);
-            if(balance.toString() !== "0") {
-                console.log("received " + balance.toString() + " wei");
-                return;
-            }
-            else await sleep(10000)
+        const balance = await web3.eth.getBalance(address);
+        console.log("checking balance for account " + address + ": " + balance.toString() + " wei");
+        if(balance.toString() !== "0") {
+            console.log("received " + balance.toString() + " wei");
+            return;
         }
+        throw new Error(
+            "The address " + address + " has no ETH on this network. " +
+            "This RPC does not expose unlocked accounts, so the script cannot fund it automatically. " +
+            "Fund the deployer, custodian and merchant addresses with a faucet or run against a local test RPC."
+        );
     }
 
     async function fundTestRpcAccounts() {
         const accounts = await web3.eth.getAccounts();
+        console.log("accounts", accounts, accounts.length);
+        if (!accounts || accounts.length === 0) {
+            console.log("No unlocked accounts are available on this RPC; skipping auto-fund.");
+            console.log("The deployer will continue using the private keys from the JSON file.");
+            return;
+        }
+
         const amount = BigNumber(1).times(10 ** 18) // 1 eth
         await web3.eth.sendTransaction({to: sender, from: accounts[0], value: amount});
         await web3.eth.sendTransaction({to: accountCustodianAddress, from: accounts[0], value: amount});
@@ -158,6 +170,13 @@ module.exports.deploy = async function (inputFile, gasPriceGwei, rpcUrl, dontSen
         networkType = await web3.eth.net.getNetworkType();
         if (networkType == "private") {
             await fundTestRpcAccounts();
+        } else {
+            console.log("Public RPC detected. getAccounts() is empty by design on public providers.");
+            console.log("The script will continue with private-key-signed transactions only.");
+            console.log("Seed these addresses with ETH first:");
+            console.log("- deployer:", sender);
+            console.log("- custodian:", accountCustodianAddress);
+            console.log("- merchant:", accountMerchantAddress);
         }
 
         /////////////////////////////////////////////////////////////
@@ -251,13 +270,11 @@ module.exports.deploy = async function (inputFile, gasPriceGwei, rpcUrl, dontSen
 
         nonce = await web3.eth.getTransactionCount(accountCustodianAddress);
         console.log("accountCustodianAddress nonce: " + nonce);
-        let custodianBtcDepositAddress = "1JPhiNBhZzBgWwjG6zaDchmXZyTyUN5Qny";
         console.log("factoryContract.methods.setCustodianBtcDepositAddress: " + accountMerchantAddress + ", " + custodianBtcDepositAddress);
         await sendTx(factoryContract.methods.setCustodianBtcDepositAddress(accountMerchantAddress, custodianBtcDepositAddress), accountCustodian);
 
         nonce = await web3.eth.getTransactionCount(accountMerchantAddress);
         console.log("accountMerchantAddress nonce: " + nonce);
-        let merchantBtcDepositAddress = "1E57B5SCkGVhFxDugko3quHxamPgkS8NxJ";
         console.log("factoryContract.methods.setMerchantBtcDepositAddress: " + merchantBtcDepositAddress);
         await sendTx(factoryContract.methods.setMerchantBtcDepositAddress(merchantBtcDepositAddress), accountMerchant);
 
