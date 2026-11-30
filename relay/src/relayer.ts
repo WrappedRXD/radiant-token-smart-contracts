@@ -63,6 +63,9 @@ export default class Relayer {
   private async reconcile(): Promise<void> {
     const requests = await this.options.factory.readRequests();
     for (const request of requests) {
+      if (request.status === 'canceled' || request.status === 'rejected') {
+        this.state.prepare('DELETE FROM deposits WHERE request = ?').run(request.hash);
+      }
       if (request.status !== 'approved') continue;
       // Old approvals may use a different spelling of the same transaction ID.
       const txid = request.txid.toLowerCase().replace(/^0x/, '');

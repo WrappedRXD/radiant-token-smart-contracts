@@ -19,3 +19,4 @@ wrxd-secrets/
 /relay/dist/
 /relay/relay-state.sqlite*
 /relay/state.json
+/relay/deployment-state.sqlite*

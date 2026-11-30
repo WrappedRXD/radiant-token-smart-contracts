@@ -1,77 +1,98 @@
 import 'dotenv/config';
 import { setTimeout } from 'node:timers/promises';
 import express from 'express';
-import { Contract, FetchRequest, JsonRpcProvider, Wallet, getAddress } from 'ethers';
+import { Contract, Wallet, getAddress } from 'ethers';
+import connectEthereum, { mintFee, required } from './config.js';
+import getNetwork from './network.js';
 import Factory from './factory.js';
 import RadiantRPC from './RadiantRPC.js';
 import Relayer from './relayer.js';
+import Payout from './payout.js';
+import verifyGovernance, { governanceOwners } from './governance.js';
 
 const app = express();
 
-/** Reads a required configuration value without printing its contents. */
-function required(name: string): string {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`Set ${name} before starting the relay`);
-  return value;
-}
-
-/** Starts the Sepolia custodian worker and a read-only local health endpoint. */
+/** Starts the custody worker and a read-only local health endpoint. */
 async function main(): Promise<void> {
+  process.umask(0o077);
+  const network = getNetwork();
+  const fee = mintFee(network);
   const factoryAddress = getAddress(required('FACTORY_ADDRESS'));
   const tokenAddress = getAddress(required('TOKEN_ADDRESS'));
   const merchant = getAddress(required('MERCHANT_ADDRESS'));
   const depositAddress = required('RXD_DEPOSIT_ADDRESS');
   const signerKey = required('CUSTODIAN_PRIVATE_KEY');
-  const radiant = new RadiantRPC(required('RADIANT_RPC_URL'));
-  const rpc = new FetchRequest(required('RPC_URL'));
-  rpc.timeout = 15_000;
-  const provider = new JsonRpcProvider(rpc, undefined, { cacheTimeout: -1 });
+  const radiant = new RadiantRPC(required('RADIANT_RPC_URL'), network.radiant);
+  const governance = network.radiant !== 'regtest' || process.env.GOVERNANCE_ADDRESS
+    ? getAddress(required('GOVERNANCE_ADDRESS')) : undefined;
+  const owners = governance ? governanceOwners() : [];
+  const provider = await connectEthereum(network);
 
   try {
-    const network = await provider.getNetwork();
-    if (network.chainId !== 11155111n) throw new Error('Ethereum RPC must use Sepolia');
-
-    const factory = new Factory(provider, factoryAddress, new Wallet(signerKey, provider));
-    await factory.validate(tokenAddress, merchant, depositAddress);
-    await radiant.assertTestnet(depositAddress);
+    const factory = new Factory(provider, factoryAddress, new Wallet(signerKey, provider), network.ethereumBlock);
+    radiant.assertAddress(depositAddress);
+    const factoryId = `${network.chainId}:${factoryAddress}`;
+    const statePath = process.env.RELAY_STATE_PATH || 'relay-state.sqlite';
     const worker = new Relayer({
-      factoryId: `${network.chainId}:${factoryAddress}`,
-      statePath: process.env.RELAY_STATE_PATH || 'relay-state.sqlite',
+      factoryId,
+      statePath,
       merchant,
       depositAddress,
       factory,
-      verifyDeposit: request => radiant.verifyDeposit(request.txid, request.address, request.amount, 6),
+      /** Validates this payment and prevents issuance above confirmed reserves. */
+      async verifyDeposit(request) {
+        const amount = await radiant.confirmedAmount(request.txid, request.address, 6);
+        if (amount === undefined || amount - amount * fee / 10_000n !== request.amount) return false;
+        if (await radiant.reserves(6) < await factory.liabilities(tokenAddress) + request.amount) {
+          throw new Error('Confirmed RXD reserves are insufficient for mint');
+        }
+        return true;
+      },
     });
+
+    const payouts = new Payout(statePath, factoryId, factory, radiant);
+
+    /** Retries durable redemptions before checking backing and processing mints. */
+    async function reconcile(): Promise<void> {
+      await radiant.assertNetwork();
+      await radiant.assertSynced();
+      if (governance) await verifyGovernance(provider, governance, owners);
+      await factory.validateCustody(tokenAddress, governance);
+      await payouts.resume();
+      if (await radiant.reserves(6) < await factory.liabilities(tokenAddress)) {
+        throw new Error('Confirmed RXD reserves are below outstanding liabilities');
+      }
+      if (await factory.mintingFinished()) return;
+      await factory.validateMerchant(merchant, depositAddress);
+      await radiant.assertCustodyAddress(depositAddress);
+      await worker.poll();
+    }
 
     if (process.argv.includes('--once')) {
       try {
-        await worker.poll();
+        await reconcile();
       } finally {
+        payouts.close();
         await worker.close();
       }
       return;
     }
 
-    let healthy = false;
+    let lastSuccess: number | undefined;
+    let metadata: { name: string; symbol: string; decimals: string; owner: string } | undefined;
     const token = new Contract(tokenAddress, [
       'function name() view returns (string)',
       'function symbol() view returns (string)',
       'function decimals() view returns (uint8)',
       'function owner() view returns (address)',
     ], provider);
-    app.get('/health', async (_req, res) => {
-      try {
-        if (!healthy) {
-          res.status(503).json({ ok: false });
-          return;
-        }
-        const [name, symbol, decimals, owner] = await Promise.all([
-          token.name(), token.symbol(), token.decimals(), token.owner(),
-        ]);
-        res.json({ ok: true, token: { name, symbol, decimals: String(decimals), owner } });
-      } catch {
+    app.get('/health', (_req, res) => {
+      res.set('Cache-Control', 'no-store');
+      if (!metadata || lastSuccess === undefined || performance.now() - lastSuccess > 15_000) {
         res.status(503).json({ ok: false });
+        return;
       }
+      res.json({ ok: true, token: metadata });
     });
 
     const stop = new AbortController();
@@ -87,16 +108,23 @@ async function main(): Promise<void> {
     try {
       while (!stop.signal.aborted) {
         try {
-          await worker.poll();
-          healthy = true;
+          await reconcile();
+          if (!metadata) {
+            const [name, symbol, decimals, owner] = await Promise.all([
+              token.name(), token.symbol(), token.decimals(), token.owner(),
+            ]);
+            metadata = { name, symbol, decimals: String(decimals), owner };
+          }
+          lastSuccess = performance.now();
         } catch {
-          healthy = false;
-          console.error('Mint reconciliation failed. Check Factory and Radiant RPC availability and the deposit ledger.');
+          lastSuccess = undefined;
+          console.error('Reconciliation failed. Check Factory and Radiant RPC availability and the custody ledger.');
         }
         await setTimeout(5_000, undefined, { signal: stop.signal }).catch(() => {});
       }
     } finally {
       server.close();
+      payouts.close();
       await worker.close();
     }
   } finally {

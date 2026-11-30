@@ -14,7 +14,8 @@ const genesis = '000000000d8ada264d16f87a590b2af320cd3c7e3f9be5482163e830fd00aca
 
 /** Reads Truffle artifacts compiled from the Ethereum package. */
 async function artifact(name: string) {
-  const file = new URL(`../../ethereum/build/contracts/${name}.json`, import.meta.url);
+  const file = process.env.ETHEREUM_ARTIFACTS ? join(process.env.ETHEREUM_ARTIFACTS, `${name}.json`) :
+    new URL(`../../ethereum/build/contracts/${name}.json`, import.meta.url);
   return JSON.parse(await readFile(file, 'utf8'));
 }
 
@@ -36,18 +37,19 @@ test('Wrapped BTC custody flow resumes after restart and emits WRXD once', async
   const rpc = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
-    const { method, params } = JSON.parse(Buffer.concat(chunks).toString());
+    const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
     const result = method === 'getblockhash' ? genesis : { hex: rawDeposit.toBuffer().toString('hex'), confirmations };
     if (method === 'getrawtransaction') assert.equal(params[0], rawDeposit.id);
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ result, error: null }));
+    res.end(JSON.stringify({ id, result, error: null }));
   });
   await new Promise<void>(resolve => rpc.listen(0, '127.0.0.1', resolve));
   t.after(() => rpc.close());
   const listener = rpc.address();
   assert.ok(listener && typeof listener === 'object');
   const rxd = new RadiantRPC(`http://127.0.0.1:${listener.port}`);
-  await rxd.assertTestnet(address);
+  rxd.assertAddress(address);
+  await rxd.assertNetwork();
 
   /** Deploys one contract from the original Ethereum package. */
   async function deploy(name: string, ...args: string[]) {
@@ -72,6 +74,7 @@ test('Wrapped BTC custody flow resumes after restart and emits WRXD once', async
 
   const requestMint = factory.connect(merchant).getFunction('addMintRequest');
   await (await requestMint(amount, rawDeposit.id, address)).wait();
+  await (await requestMint(amount, rawDeposit.id.toUpperCase(), address)).wait();
   const directory = await mkdtemp(join(tmpdir(), 'relay-integration-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const source = new Factory(provider, factoryAddress, custodian);
@@ -94,7 +97,7 @@ test('Wrapped BTC custody flow resumes after restart and emits WRXD once', async
         },
       },
       /** Verifies the serialized deposit and its current confirmation count. */
-      verifyDeposit: request => rxd.verifyDeposit(request.txid, request.address, request.amount, 6),
+      verifyDeposit: async request => await rxd.confirmedAmount(request.txid, request.address, 6) === request.amount,
     });
   }
 
@@ -107,7 +110,7 @@ test('Wrapped BTC custody flow resumes after restart and emits WRXD once', async
   }
 
   confirmations = 6;
-  assert.equal(await rxd.verifyDeposit(rawDeposit.id, address, amount + 1n, 6), false);
+  assert.equal(await rxd.confirmedAmount(rawDeposit.id, address, 6), amount);
   const afterRestart = openWorker('mint.sqlite', true);
   try {
     await assert.rejects(afterRestart.poll(), /receipt lost/);
@@ -116,7 +119,8 @@ test('Wrapped BTC custody flow resumes after restart and emits WRXD once', async
   }
   assert.equal(await token.balanceOf(merchant.address), amount);
 
-  await (await requestMint(amount, rawDeposit.id.toUpperCase(), address)).wait();
+  const second = await factory.getMintRequest(1);
+  await assert.rejects(factory.connect(custodian).getFunction('confirmMintRequest').staticCall(second.requestHash), /already used/);
   for (const stateFile of ['mint.sqlite', 'empty.sqlite']) {
     const worker = openWorker(stateFile);
     try {

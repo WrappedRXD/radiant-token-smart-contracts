@@ -1,6 +1,7 @@
 pragma solidity ^0.8.17;
 
 import "../utils/OwnableContract.sol";
+import "../utils/RadiantAddress.sol";
 import "../controller/ControllerInterface.sol";
 
 
@@ -36,6 +37,12 @@ contract Factory is OwnableContract {
     Request[] public mintRequests;
     Request[] public burnRequests;
 
+    mapping(bytes32 => bool) public usedRxdTransactions;
+    mapping(bytes32 => bytes32) public burnPayout;
+    mapping(bytes32 => bool) private reservedRxdPayouts;
+    mapping(bytes32 => address) private depositAddressMerchant;
+    uint public outstandingRedemptions;
+
     constructor(ControllerInterface _controller) public {
         require(address(_controller) != address(0), "invalid _controller address");
         controller = _controller;
@@ -65,7 +72,10 @@ contract Factory is OwnableContract {
         require(merchant != address(0), "invalid merchant address");
         require(controller.isMerchant(merchant), "merchant address is not a real merchant.");
         require(!isEmptyString(rxdDepositAddress), "invalid rxd deposit address");
-
+        bytes32 addressHash = keccak256(bytes(rxdDepositAddress));
+        address assignedMerchant = depositAddressMerchant[addressHash];
+        require(assignedMerchant == address(0) || assignedMerchant == merchant, "deposit address already assigned");
+        depositAddressMerchant[addressHash] = merchant;
         custodianBtcDepositAddress[merchant] = rxdDepositAddress;
         emit CustodianBtcDepositAddressSet(merchant, msg.sender, rxdDepositAddress);
         return true;
@@ -74,7 +84,7 @@ contract Factory is OwnableContract {
     event MerchantBtcDepositAddressSet(address indexed merchant, string rxdDepositAddress);
 
     function setMerchantBtcDepositAddress(string calldata rxdDepositAddress) external onlyMerchant returns (bool) {
-        require(!isEmptyString(rxdDepositAddress), "invalid rxd deposit address");
+        require(RadiantAddress.isValid(rxdDepositAddress, block.chainid == 1), "invalid RXD payout address");
 
         merchantBtcDepositAddress[msg.sender] = rxdDepositAddress;
         emit MerchantBtcDepositAddressSet(msg.sender, rxdDepositAddress);
@@ -100,8 +110,12 @@ contract Factory is OwnableContract {
         onlyMerchant
         returns (bool)
     {
+        require(amount > 0, "amount is zero");
+        require(!controller.mintingFinished(), "minting is finished");
         require(!isEmptyString(rxdDepositAddress), "invalid rxd deposit address"); 
         require(compareStrings(rxdDepositAddress, custodianBtcDepositAddress[msg.sender]), "wrong rxd deposit address");
+        bytes32 txid = parseRxdTxid(rxdTxid);
+        require(!usedRxdTransactions[txid] && !reservedRxdPayouts[txid], "RXD transaction already used");
 
         uint nonce = mintRequests.length;
         uint timestamp = getTimestamp();
@@ -154,7 +168,11 @@ contract Factory is OwnableContract {
         Request memory request;
 
         (nonce, request) = getPendingMintRequest(requestHash);
+        require(controller.isMerchant(request.requester), "requester is no longer a merchant");
 
+        bytes32 txid = parseRxdTxid(request.rxdTxid);
+        require(!reservedRxdPayouts[txid], "RXD transaction already reserved");
+        consumeRxdTxid(txid);
         mintRequests[nonce].status = RequestStatus.APPROVED;
         require(controller.mint(request.requester, request.amount), "mint failed");
 
@@ -210,6 +228,7 @@ contract Factory is OwnableContract {
     );
 
     function burn(uint amount) external onlyMerchant returns (bool) {
+        require(amount > 0, "amount is zero");
         string memory rxdDepositAddress = merchantBtcDepositAddress[msg.sender];
         require(!isEmptyString(rxdDepositAddress), "merchant rxd deposit address was not set"); 
 
@@ -232,6 +251,7 @@ contract Factory is OwnableContract {
         bytes32 requestHash = calcRequestHash(request);
         burnRequestNonce[requestHash] = nonce; 
         burnRequests.push(request);
+        outstandingRedemptions += amount;
 
         require(controller.getWRXD().transferFrom(msg.sender, address(controller), amount), "trasnfer tokens to burn failed");
         require(controller.burn(amount), "burn failed");
@@ -250,12 +270,58 @@ contract Factory is OwnableContract {
         bytes32 inputRequestHash
     );
 
+    event BurnPayoutRegistered(bytes32 indexed requestHash, bytes32 indexed txid);
+
+    /// @notice Records the prepared payout before its signed Radiant transaction is broadcast.
+    function registerBurnPayout(bytes32 requestHash, string calldata rxdTxid) external onlyCustodian {
+        getPendingBurnRequest(requestHash);
+        bytes32 txid = parseRxdTxid(rxdTxid);
+        require(burnPayout[requestHash] == 0, "burn already has a payout");
+        require(!usedRxdTransactions[txid] && !reservedRxdPayouts[txid], "RXD transaction already used");
+        burnPayout[requestHash] = txid;
+        reservedRxdPayouts[txid] = true;
+        emit BurnPayoutRegistered(requestHash, txid);
+    }
+
+    event BurnRefunded(bytes32 indexed requestHash, bytes32 indexed conflictingTxid, address indexed merchant, uint amount);
+
+    /// @notice Returns the burn amount to its requester as long as no payout was registered.
+    function cancelBurnRequest(bytes32 requestHash) external {
+        (uint nonce, Request memory request) = getPendingBurnRequest(requestHash);
+        require(msg.sender == request.requester, "only the burn requester can cancel");
+        require(burnPayout[requestHash] == 0, "burn already has a payout");
+        refundBurn(requestHash, nonce, request, bytes32(0));
+    }
+
+    /// @notice Records a governance-attested Radiant conflict and restores the original burn amount.
+    function recoverBurnRequest(bytes32 requestHash, string calldata conflictingTxid) external onlyOwner {
+        (uint nonce, Request memory request) = getPendingBurnRequest(requestHash);
+        bytes32 payout = burnPayout[requestHash];
+        require(payout != 0, "burn has no registered payout");
+        bytes32 conflict = parseRxdTxid(conflictingTxid);
+        require(conflict != payout && !usedRxdTransactions[conflict], "invalid payout conflict");
+        // Keep the original payout reserved forever.
+        refundBurn(requestHash, nonce, request, conflict);
+    }
+
+    /// @dev Closes the pending obligation before restoring the exact amount to the original requester.
+    function refundBurn(bytes32 requestHash, uint nonce, Request memory request, bytes32 conflict) internal {
+        burnRequests[nonce].status = RequestStatus.CANCELED;
+        outstandingRedemptions -= request.amount;
+        require(controller.refundBurn(request.requester, request.amount), "burn refund failed");
+        emit BurnRefunded(requestHash, conflict, request.requester, request.amount);
+    }
+
     function confirmBurnRequest(bytes32 requestHash, string calldata rxdTxid) external onlyCustodian returns (bool) {
         uint nonce;
         Request memory request;
 
         (nonce, request) = getPendingBurnRequest(requestHash);
 
+        bytes32 txid = parseRxdTxid(rxdTxid);
+        require(burnPayout[requestHash] == txid, "RXD payout is not registered");
+        consumeRxdTxid(txid);
+        outstandingRedemptions -= request.amount;
         burnRequests[nonce].rxdTxid = rxdTxid;
         burnRequests[nonce].status = RequestStatus.APPROVED;
         burnRequestNonce[calcRequestHash(burnRequests[nonce])] = nonce;
@@ -332,6 +398,29 @@ contract Factory is OwnableContract {
 
     function getBurnRequestsLength() external view returns (uint length) {
         return burnRequests.length;
+    }
+
+    /// @dev Consumes one Radiant transaction for either a mint or a redemption.
+    function consumeRxdTxid(bytes32 txid) internal {
+        require(!usedRxdTransactions[txid], "RXD transaction already used");
+        usedRxdTransactions[txid] = true;
+    }
+
+    /// @dev Parses the case-insensitive 64-character Radiant transaction ID.
+    function parseRxdTxid(string memory txid) internal pure returns (bytes32) {
+        bytes memory encoded = bytes(txid);
+        require(encoded.length == 64, "invalid RXD transaction ID");
+        uint value;
+        for (uint i = 0; i < encoded.length; i++) {
+            uint digit = uint8(encoded[i]);
+            if (digit >= 48 && digit <= 57) digit -= 48;
+            else if (digit >= 65 && digit <= 70) digit -= 55;
+            else if (digit >= 97 && digit <= 102) digit -= 87;
+            else revert("invalid RXD transaction ID");
+            value = (value << 4) | digit;
+        }
+        require(value != 0, "invalid RXD transaction ID");
+        return bytes32(value);
     }
 
     function getTimestamp() internal view returns (uint) {

@@ -8,6 +8,9 @@ import "../utils/OwnableContract.sol";
 contract WRXD is ERC20, ERC20Pausable, OwnableContract {
 
     uint8 private immutable tokenDecimals;
+    bool public mintingFinished;
+    event MintFinished();
+    event BurnRestored(address indexed account, uint256 amount);
     event Mint(address indexed to, uint256 amount);
     event Burn(address indexed burner, uint256 value);
 
@@ -20,6 +23,7 @@ contract WRXD is ERC20, ERC20Pausable, OwnableContract {
     }
 
     function mint(address account, uint256 amount) external onlyOwner returns (bool) {
+        require(!mintingFinished, "minting is finished");
         emit Mint(account, amount);
         _mint(account, amount);
         return true;
@@ -33,12 +37,19 @@ contract WRXD is ERC20, ERC20Pausable, OwnableContract {
         emit Burn(msg.sender, amount);
     }
 
+    /// @notice Permanently ends new issuance.
     function finishMinting() public onlyOwner returns (bool) {
-        return false;
+        require(!mintingFinished, "minting is finished");
+        mintingFinished = true;
+        emit MintFinished();
+        return true;
     }
 
-    function mintingFinished() external pure returns (bool) {
-        return false;
+    /// @notice Restores a canceled burn even when new issuance has ended.
+    function restoreBurn(address account, uint256 amount) external onlyOwner returns (bool) {
+        _mint(account, amount);
+        emit BurnRestored(account, amount);
+        return true;
     }
 
     function renounceOwnership() public override onlyOwner {

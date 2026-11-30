@@ -1,7 +1,8 @@
 import 'dotenv/config';
-import { Contract, JsonRpcProvider, Wallet, getAddress, parseUnits } from 'ethers';
+import { Contract, Wallet, getAddress, parseUnits } from 'ethers';
+import connectEthereum from '../src/config.js';
 
-/** Submits a merchant request on Sepolia using eight decimal places. */
+/** Submits a merchant request using eight decimal places. */
 export default async function createMintRequest(): Promise<void> {
   const { RPC_URL, FACTORY_ADDRESS, MERCHANT_PRIVATE_KEY, AMOUNT_RXD, RXD_TXID, RXD_DEPOSIT_ADDRESS } = process.env;
   if (!RPC_URL || !FACTORY_ADDRESS || !MERCHANT_PRIVATE_KEY || !AMOUNT_RXD || !RXD_TXID || !RXD_DEPOSIT_ADDRESS) {
@@ -13,9 +14,8 @@ export default async function createMintRequest(): Promise<void> {
   const amount = parseUnits(AMOUNT_RXD, 8);
   if (amount <= 0n) throw new Error('AMOUNT_RXD must be positive');
 
-  const provider = new JsonRpcProvider(RPC_URL);
+  const provider = await connectEthereum();
   try {
-    if ((await provider.getNetwork()).chainId !== 11155111n) throw new Error('Ethereum RPC must use Sepolia');
     const signer = new Wallet(MERCHANT_PRIVATE_KEY, provider);
     const factory = new Contract(getAddress(FACTORY_ADDRESS), [
       'function custodianBtcDepositAddress(address) view returns (string)',

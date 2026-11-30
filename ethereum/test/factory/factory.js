@@ -39,8 +39,8 @@ contract('Factory', function(accounts) {
     const custodianBtcDepositAddressForMerchant0 = "1KFHE7w8BhaENAswwryaoccDb6qcT6DbYY" 
     const custodianBtcDepositAddressForMerchant1 = "1CK6KHY6MHgYvmRQ4PAafKYDrg1ejbH1cE"
     const custodianBtcDepositAddressForMerchant2 = "1LCgURAohwmQas667XmMT8VeEdPSu9ThpC"
-    const merchant0BtcDepositAddress = "33186S4aTEmv67cAygmzL9CWzoMNV7RNCn"
-    const merchant1BtcDepositAddress = "3CRCW2DLqBa336QPhJK3SvLVRCueckcJ1f "
+    const merchant0BtcDepositAddress = "mfcGAzvis9JQAb6avB6WBGiGrgWzLxuGaC"
+    const merchant1BtcDepositAddress = "2MsRqkB6xGbZ24uZvCSXikHM6MFLT9cMmMq"
     const otherBtcAddress = "15kiNKfDWsq7UsPg87UwxA8rVvWAjzRkYS"
 
     const rxdTxid0 = "955c0816db69040dddf858c599c5e5ea915f193b65fde641021a297cce754a25"
@@ -85,6 +85,12 @@ contract('Factory', function(accounts) {
 
         it("setMerchantBtcDepositAddress with empty string reverts", async function () {
             await expectThrow(factory.setMerchantBtcDepositAddress("", {from}));
+        });
+
+        it("rejects a payout address with a broken Base58Check checksum", async function () {
+            const invalid = merchant0BtcDepositAddress.slice(0, -1) + "D";
+            await expectThrow(factory.setMerchantBtcDepositAddress(invalid, {from}), "invalid RXD payout address");
+            assert.equal(await factory.merchantBtcDepositAddress(from), merchant0BtcDepositAddress);
         });
 
         it("setMerchantBtcDepositAddress emits event", async function () {
@@ -402,6 +408,21 @@ contract('Factory', function(accounts) {
             assert.equal(balanceAfter, amount);
         });
         
+        it("leaves a mint pending when its merchant is removed", async function () {
+            const tx = await factory.addMintRequest(amount, rxdTxid0, custodianBtcDepositAddressForMerchant0, {from: merchant0});
+            const hash = tx.logs[0].args.requestHash;
+            await members.removeMerchant(merchant0, {from: admin});
+
+            await expectThrow(factory.confirmMintRequest(hash, {from}), "requester is no longer a merchant");
+            assert.equal((await factory.getMintRequest(0))[REQUEST_STATUS_FIELD], REQUEST_STATUS_PENDING);
+            assert.equal((await WRXD.balanceOf(merchant0)).toString(), "0");
+            assert.equal(await factory.usedRxdTransactions('0x' + rxdTxid0), false);
+
+            await members.addMerchant(merchant0, {from: admin});
+            await factory.confirmMintRequest(hash, {from});
+            assert.equal((await WRXD.balanceOf(merchant0)).toString(), String(amount));
+        });
+
         it("confirmMintRequest with non exsting request hash", async function () {
             const tx = await factory.addMintRequest(amount, rxdTxid0, custodianBtcDepositAddressForMerchant0, {from: merchant0});
             await expectThrow(
@@ -563,7 +584,8 @@ contract('Factory', function(accounts) {
             await factory.confirmMintRequest(logs[0].args.requestHash, {from})
             await WRXD.approve(factory.address, amount, {from: merchant0});
             const tx = await factory.burn(amount, {from: merchant0});
-            await factory.confirmBurnRequest(tx.logs[0].args.requestHash, rxdTxid0, {from});
+            await factory.registerBurnPayout(tx.logs[0].args.requestHash, rxdTxid1, {from});
+            await factory.confirmBurnRequest(tx.logs[0].args.requestHash, rxdTxid1, {from});
 
             const request = await factory.getBurnRequest(0);
             assert.equal(request[REQUEST_STATUS_FIELD], REQUEST_STATUS_APPROVED);
@@ -594,7 +616,8 @@ contract('Factory', function(accounts) {
             const tx2 = await factory.burn(amount / 4 , {from: merchant0});
             const tx3 = await factory.burn(amount / 4 , {from: merchant0});
             
-            await factory.confirmBurnRequest(tx2.logs[0].args.requestHash, rxdTxid0, {from});
+            await factory.registerBurnPayout(tx2.logs[0].args.requestHash, rxdTxid1, {from});
+            await factory.confirmBurnRequest(tx2.logs[0].args.requestHash, rxdTxid1, {from});
 
             const request0 = await factory.getBurnRequest(0);
             const request1 = await factory.getBurnRequest(1);
@@ -613,7 +636,8 @@ contract('Factory', function(accounts) {
 
             await factory.burn(amount, {from: merchant0});
             const requestBefore = await factory.getBurnRequest(0);
-            await factory.confirmBurnRequest(requestBefore[REQUEST_HASH_FIELD], rxdTxid0, {from})
+            await factory.registerBurnPayout(requestBefore[REQUEST_HASH_FIELD], rxdTxid1, {from});
+            await factory.confirmBurnRequest(requestBefore[REQUEST_HASH_FIELD], rxdTxid1, {from})
             const requestAfter = await factory.getBurnRequest(0);
             assert.notEqual(requestBefore[REQUEST_HASH_FIELD], requestAfter[REQUEST_HASH_FIELD]);
         });
@@ -625,7 +649,8 @@ contract('Factory', function(accounts) {
 
             await factory.burn(amount, {from: merchant0});
             const request = await factory.getBurnRequest(0);
-            const { logs } = await factory.confirmBurnRequest(request[REQUEST_HASH_FIELD], rxdTxid0, {from})
+            await factory.registerBurnPayout(request[REQUEST_HASH_FIELD], rxdTxid1, {from});
+            const { logs } = await factory.confirmBurnRequest(request[REQUEST_HASH_FIELD], rxdTxid1, {from})
 
             assert.equal(logs.length, 1);
             assert.equal(logs[0].event, 'BurnConfirmed');
@@ -633,7 +658,7 @@ contract('Factory', function(accounts) {
             assert.equal(logs[0].args.requester, merchant0);
             assert.equal(logs[0].args.amount, amount);
             assert.equal(logs[0].args.rxdDepositAddress, merchant0BtcDepositAddress);
-            assert.equal(logs[0].args.rxdTxid, rxdTxid0);
+            assert.equal(logs[0].args.rxdTxid, rxdTxid1);
             assert.notEqual(logs[0].args.timestamp, 0);
             assert.equal(logs[0].args.inputRequestHash, request[REQUEST_HASH_FIELD]);
         });

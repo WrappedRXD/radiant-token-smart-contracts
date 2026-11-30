@@ -29,10 +29,8 @@ function shouldBehaveLikeMintableToken ([owner, anotherAccount, minter]) {
           await this.token.finishMinting({ from: owner });
         });
 
-        // finish minting should have no affect in WRXD.
-        it('returns false', async function () {
-          const mintingFinished = await this.token.mintingFinished();
-          assert.equal(mintingFinished, false);
+        it('returns true', async function () {
+          assert.equal(await this.token.mintingFinished(), true);
         });
       });
     });
@@ -45,17 +43,13 @@ function shouldBehaveLikeMintableToken ([owner, anotherAccount, minter]) {
           it('finishes token minting', async function () {
             await this.token.finishMinting({ from });
 
-            // finish minting should have no affect in WRXD.
-            const mintingFinished = await this.token.mintingFinished();
-            assert.equal(mintingFinished, false);
+            assert.equal(await this.token.mintingFinished(), true);
           });
 
-          // finish minting should have no affect in WRXD.
-          it('does not emit a mint finished event', async function () {
+          it('emits MintFinished', async function () {
             const { logs } = await this.token.finishMinting({ from });
-
-            assert.equal(logs.length, 0);
-            //assert.equal(logs[0].event, 'MintFinished');
+            assert.equal(logs.length, 1);
+            assert.equal(logs[0].event, 'MintFinished');
           });
         });
 
@@ -64,9 +58,8 @@ function shouldBehaveLikeMintableToken ([owner, anotherAccount, minter]) {
             await this.token.finishMinting({ from });
           });
 
-          // finish minting should have no affect in WRXD so the below should not revert.
-          it('does not revert', async function () {
-            await this.token.finishMinting({ from });
+          it('rejects a second finish request', async function () {
+            await assertRevert(this.token.finishMinting({ from }));
           });
         });
       });
@@ -123,9 +116,8 @@ function shouldBehaveLikeMintableToken ([owner, anotherAccount, minter]) {
             await this.token.finishMinting({ from: owner });
           });
 
-          // finish minting should have no affect in WRXD so the below should not revert.
-          it('does not revert', async function () {
-            await this.token.mint(owner, amount, { from });
+          it('rejects new issuance', async function () {
+            await assertRevert(this.token.mint(owner, amount, { from }));
           });
         });
       });
